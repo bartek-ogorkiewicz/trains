@@ -74,7 +74,45 @@ inline constexpr WagonSeries STANDARD_SLEEPER(WagonType::SLEEPER);
 inline constexpr WagonSeries STANDARD_DINING(WagonType::DINING);
 
 class Wagon {
+    public:
+        using unique_id_t = std::size_t;
+        static constexpr unique_id_t NO_NUMBER = 0;
+    private:
+        unique_id_t number_ = NO_NUMBER;
+        WagonSeries series_ = STANDARD_FIRST_CLASS;
+        inline static constinit std::size_t in_service_count_ = 0;
+        inline static constinit std::size_t ever_built_count_ = 0;
+    public:
+        explicit Wagon(WagonSeries series) : number_(++ever_built_count_), series_(series) {
+            ++in_service_count_;
+        }
+        Wagon() = default;
+        static std::size_t ever_built() {
+            return ever_built_count_;
+        }
+        static std::size_t in_service() {
+            return in_service_count_;
+        }
 
+        unique_id_t number() const {
+            return number_;
+        }
+        WagonSeries series() const {
+            return series_;
+        }
+
+        explicit operator bool() const noexcept {
+            return number_ != NO_NUMBER;
+        }
+
+        friend std::ostream& operator<<(std::ostream& os, const Wagon& wagon) {
+            if (wagon) {
+                os << "Wagon nr " << wagon.number_ << " " << wagon.series_;
+            } else {
+                os << "Wagon pusty";
+            }
+            return os;
+        }
 };
 
 class Locomotive {
