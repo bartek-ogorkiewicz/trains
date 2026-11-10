@@ -1,12 +1,14 @@
 #ifndef TRAINS_H
 #define TRAINS_H
 
+#include <initializer_list>
 #include <cstddef>
 #include <utility>
 #include <ostream>
 #include <string>
 #include <string_view>
 #include <compare>
+#include <deque>
 
 enum class WagonType {
     FIRST_CLASS,
@@ -147,10 +149,10 @@ class Wagon {
             return series_;
         }
 
-        operator WagonSeries() const noexcept {
+        operator WagonSeries() const {
             return series_;
         }
-        explicit operator bool() const noexcept {
+        explicit operator bool() const {
             return number_ != NO_NUMBER;
         }
 
@@ -203,7 +205,7 @@ class Locomotive {
             return max_wagons_;
         }
 
-        explicit operator bool() const noexcept {
+        explicit operator bool() const {
             return !designation_.empty();
         }
 
@@ -218,7 +220,80 @@ class Locomotive {
 };
 
 class Train {
+    private:
+        Locomotive locomotive_;
+        std::deque<Wagon> wagons_;
 
+        bool can_attach(const Wagon& wagon) const {
+            return wagon && size() < capacity();
+        }
+    public:
+        Train() = default;
+        explicit Train(Locomotive&& locomotive, std::initializer_list<Wagon> wagons = {}) : locomotive_(std::move(locomotive)) {
+            for (const auto& wagon : wagons) {
+                *this += wagon;
+            }
+        }
+        Train(const Train&) = delete;
+        Train(Train&& other) : locomotive_(std::move(other.locomotive_)), wagons_(std::move(other.wagons_)) {
+            other.wagons_.clear();
+        }
+
+        Train& operator=(const Train&) = delete;
+        Train& operator=(Train&& other) {
+            if (this != &other) {
+                locomotive_ = std::move(other.locomotive_);
+                wagons_ = std::move(other.wagons_);
+                other.wagons_.clear();
+            }
+            return *this;
+        }
+
+        std::size_t size() const {
+            return wagons_.size();
+        }
+        std::size_t capacity() const {
+            return locomotive_.max_wagons();
+        }
+        std::size_t seats() const {
+            std::size_t total = 0;
+            for (const auto& wagon : wagons_) {
+                total += wagon.series().seats();
+            }
+            return total;
+        }
+
+        const Locomotive& locomotive() const {
+            return locomotive_;
+        }
+        const Wagon& operator[](std::size_t index) const {
+            return wagons_[index];
+        }
+
+        Train& operator+=(const Wagon& wagon) {
+            if (can_attach(wagon)) {
+                wagons_.push_back(wagon);
+            }
+            return *this;
+        }
+        Train& operator+=(Wagon&& wagon) {
+            if (can_attach(wagon)) {
+                wagons_.push_back(std::move(wagon));
+            }
+            return *this;
+        }
+
+        explicit operator bool() const {
+            return static_cast<bool>(locomotive_);
+        }
+
+        friend std::ostream& operator<<(std::ostream& os, const Train& train) {
+            os << "Skład: " << train.locomotive_;
+            for (const auto& wagon : train.wagons_) {
+                os << "\n\t" << wagon;
+            }
+            return os;
+        }
 };
 
 class Depot {
