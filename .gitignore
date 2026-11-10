@@ -2,3 +2,4 @@ trains_example
 *.o
 a.out
 test
+trains_example_2.cpp
