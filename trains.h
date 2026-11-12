@@ -9,6 +9,13 @@
 #include <string_view>
 #include <compare>
 #include <deque>
+#include <queue>
+#include <map>
+#include <unordered_map>
+#include <set>
+#include <list>
+#include <mutex>
+#include <array>
 
 enum class WagonType {
     FIRST_CLASS,
@@ -297,11 +304,151 @@ class Train {
 };
 
 class Depot {
+    private:
+        struct WagonSeriesHash {
+            // Mixer from boost::hash_combine; the constant is the golden
+            // ratio's fractional part.
+            static constexpr std::size_t GOLDEN_RATIO = 0x9e3779b9;
 
+            static void hash_combine(std::size_t& seed, std::size_t value_hash)
+                noexcept {
+                seed ^= value_hash + GOLDEN_RATIO + (seed << 6) + (seed >> 2);
+            }
+
+            std::size_t operator()(const WagonSeries& series) const noexcept {
+                std::size_t seed = 0;
+                hash_combine(seed, std::hash<WagonType>{}(series.type()));
+                hash_combine(seed, std::hash<std::size_t>{}(series.seats()));
+                return seed;
+            }
+        };
+
+        std::queue<Locomotive> locomotive_storage_;
+        std::unordered_map<WagonSeries, std::queue<Wagon>,
+            WagonSeriesHash> wagon_storage_;
+        std::size_t total_wagons_ = 0;
+
+    public:
+        Depot() = default;
+
+        // No copy-construct and copy allowed.
+        Depot(const Depot&) = delete;
+        Depot& operator=(const Depot&) = delete;
+
+        Depot& operator+=(Locomotive&& locomotive) {
+            if (locomotive) {
+                locomotive_storage_.push(std::move(locomotive));
+            }
+            return *this;
+        }
+        Depot& operator+=(Wagon&& wagon) {
+            if (wagon) {
+                wagon_storage_[wagon.series()].push(std::move(wagon));
+                ++total_wagons_;
+            }
+            return *this;
+        }
+
+        Locomotive release_locomotive() {
+            if (!locomotive_storage_.empty()) {
+                Locomotive first_locomotive = std::move(
+                    locomotive_storage_.front()
+                );
+                locomotive_storage_.pop();
+                return first_locomotive;
+            }
+            return {};
+        }
+
+        Wagon release_wagon(const WagonSeries& series) {
+            auto it = wagon_storage_.find(series);
+            if (it != wagon_storage_.end() && !it->second.empty()) {
+                Wagon first_wagon = std::move(it->second.front());
+                it->second.pop();
+                --total_wagons_;
+                // Do not keep empty series containers.
+                if (it->second.empty()) {
+                    wagon_storage_.erase(it);
+                }
+                return first_wagon;
+            }
+            return {};
+        }
+
+        std::size_t locomotives() const {
+            return locomotive_storage_.size();
+        }
+        std::size_t wagons() const {
+            return total_wagons_;
+        }
+        std::size_t wagons(const WagonSeries& series) const {
+            auto it = wagon_storage_.find(series);
+            if (it != wagon_storage_.end()) {
+                return it->second.size();
+            }
+            return 0;
+        }
 };
 
-class Dispatcher {
+inline Depot& main_depot() {
+    static Depot depot;
+    static constexpr std::array<std::pair<std::string_view, std::size_t>, 2> LOCOMOTIVES = {{
+        {"EU07-001", 8},
+        {"EP09-020", 12},
+    }};
+    static constexpr std::array WAGONS = {
+        STANDARD_FIRST_CLASS,
+        STANDARD_SECOND_CLASS,
+        STANDARD_SECOND_CLASS,
+        STANDARD_SECOND_CLASS,
+        STANDARD_SECOND_CLASS,
+        STANDARD_SLEEPER,
+        STANDARD_SLEEPER,
+        STANDARD_DINING,
+    };
+    static std::once_flag filled;
+    std::call_once(filled, [] {
+        for (const auto& [designation, max_wagons] : LOCOMOTIVES) {
+            depot += Locomotive(std::string(designation), max_wagons);
+        }
+        for (const auto& series : WAGONS) {
+            depot += Wagon(series);
+        }
+    });
+    return depot;
+}
 
+class Dispatcher {
+    private:
+        Depot& assigned_depot_;
+    public:
+        Dispatcher() : assigned_depot_(main_depot()) {
+        }
+        explicit Dispatcher(Depot& depot) : assigned_depot_(depot) {
+        }
+        Dispatcher(const Dispatcher&) = default;
+
+        Dispatcher& operator=(const Dispatcher&) = delete;
+
+        const Depot& yard() const {
+            return assigned_depot_;
+        }
+
+        Train assemble(const WagonSeries& series, std::size_t number_of_wagons) {
+            if (assigned_depot_.locomotives() == 0) {
+                return {};
+            }
+
+            // Initializes train that takes ownership of the locomotive.
+            Train train(assigned_depot_.release_locomotive());
+
+            while (number_of_wagons > 0 && assigned_depot_.wagons(series) > 0 &&
+                train.size() < train.capacity()) {
+                train += assigned_depot_.release_wagon(series);
+                --number_of_wagons;
+            }
+            return train;
+        }
 };
 
 #endif
