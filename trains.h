@@ -10,10 +10,7 @@
 #include <compare>
 #include <deque>
 #include <queue>
-#include <map>
 #include <unordered_map>
-#include <set>
-#include <list>
 #include <mutex>
 #include <array>
 
@@ -36,6 +33,7 @@ namespace trains_details {
             case WagonType::DINING:
                 return 32;
         }
+        // All WagonType values are handled above.
         std::unreachable();
     }
     constexpr std::string_view type_name(WagonType type) {
@@ -49,6 +47,7 @@ namespace trains_details {
             case WagonType::DINING:
                 return "restauracyjny";
         }
+        // All WagonType values are handled above.
         std::unreachable();
     }
 } // trains_details
@@ -58,9 +57,12 @@ class WagonSeries {
         WagonType type_;
         std::size_t seats_;
     public:
-        explicit constexpr WagonSeries(WagonType type, std::size_t seats) : type_(type), seats_(seats) {
+        explicit constexpr WagonSeries(WagonType type, std::size_t seats)
+                           : type_(type), seats_(seats) {
         }
-        constexpr WagonSeries(WagonType type) : WagonSeries(type, trains_details::standard_seats(type)) {
+        // Not explicit: allows implicit conversion from WagonType.
+        constexpr WagonSeries(WagonType type)
+                  : WagonSeries(type, trains_details::standard_seats(type)) {
         }
 
         constexpr WagonType type() const {
@@ -73,7 +75,8 @@ class WagonSeries {
         constexpr bool operator==(const WagonSeries& other) const = default;
 
         friend std::ostream& operator<<(std::ostream& os, const WagonSeries& series) {
-            os << '[' << trains_details::type_name(series.type_) << ", miejsca: " << series.seats_ << ']';
+            os << '[' << trains_details::type_name(series.type_)
+               << ", miejsca: " << series.seats_ << ']';
             return os;
         }
 };
@@ -92,6 +95,7 @@ class Wagon {
         static constexpr unique_id_t NO_NUMBER = 0;
 
         unique_id_t number_ = NO_NUMBER;
+        // Placeholder for empty wagons (WagonSeries has no default constructor).
         WagonSeries series_ = STANDARD_FIRST_CLASS;
 
         void build_new() {
@@ -103,12 +107,15 @@ class Wagon {
         explicit Wagon(WagonSeries series) : series_(series) {
             build_new();
         }
+        // Copying builds a new wagon of the same series.
         Wagon(const Wagon& other) : series_(other.series_) {
             if (other) {
                 build_new();
             }
         }
-        Wagon(Wagon&& other) noexcept : number_(std::exchange(other.number_, NO_NUMBER)), series_(other.series_) {
+        Wagon(Wagon&& other) noexcept
+              : number_(std::exchange(other.number_, NO_NUMBER)),
+              series_(other.series_) {
         }
 
         ~Wagon() {
@@ -117,6 +124,7 @@ class Wagon {
             }
         }
 
+        // Rebuilds this wagon to match other - a non-empty wagon keeps its number.
         Wagon& operator=(const Wagon& other) {
             if (this != &other) {
                 if (*this && other) {
@@ -163,6 +171,8 @@ class Wagon {
             return number_ != NO_NUMBER;
         }
 
+        // Wagons are compared by number only, so == can't be defaulted
+        // (it would also compare series).
         bool operator==(const Wagon& other) const {
             return number_ == other.number_;
         }
@@ -190,10 +200,14 @@ class Locomotive {
     public:
         Locomotive() : designation_(NO_DESIGNATION), max_wagons_(NO_WAGONS) {
         }
-        explicit Locomotive(std::string designation, std::size_t max_wagons) : designation_(designation.empty() ? "?" : std::move(designation)), max_wagons_(max_wagons) {
+        explicit Locomotive(std::string designation, std::size_t max_wagons)
+                 : designation_(designation.empty() ? "?" : std::move(designation)),
+                 max_wagons_(max_wagons) {
         }
         Locomotive(const Locomotive&) = delete;
-        Locomotive(Locomotive&& other) noexcept : designation_(std::exchange(other.designation_, NO_DESIGNATION)), max_wagons_(std::exchange(other.max_wagons_, NO_WAGONS)) {
+        Locomotive(Locomotive&& other) noexcept
+                   : designation_(std::exchange(other.designation_, NO_DESIGNATION)),
+                   max_wagons_(std::exchange(other.max_wagons_, NO_WAGONS)) {
         }
 
         Locomotive& operator=(const Locomotive&) = delete;
@@ -218,7 +232,8 @@ class Locomotive {
 
         friend std::ostream& operator<<(std::ostream& os, const Locomotive& locomotive) {
             if (locomotive) {
-                os << locomotive.designation_ << " (uciąg: " << locomotive.max_wagons_ << ')';
+                os << locomotive.designation_
+                   << " (uciąg: " << locomotive.max_wagons_ << ')';
             } else {
                 os << "brak lokomotywy";
             }
@@ -229,6 +244,7 @@ class Locomotive {
 class Train {
     private:
         Locomotive locomotive_;
+        // Unlike vector, deque never relocates stored wagons on push_back.
         std::deque<Wagon> wagons_;
 
         bool can_attach(const Wagon& wagon) const {
@@ -236,13 +252,19 @@ class Train {
         }
     public:
         Train() = default;
-        explicit Train(Locomotive&& locomotive, std::initializer_list<Wagon> wagons = {}) : locomotive_(std::move(locomotive)) {
+        explicit Train(Locomotive&& locomotive,
+                       std::initializer_list<Wagon> wagons = {})
+                       : locomotive_(std::move(locomotive)) {
+            // Elements of an initializer_list are const, so they can only be copied.
             for (const auto& wagon : wagons) {
                 *this += wagon;
             }
         }
         Train(const Train&) = delete;
-        Train(Train&& other) : locomotive_(std::move(other.locomotive_)), wagons_(std::move(other.wagons_)) {
+        Train(Train&& other)
+              : locomotive_(std::move(other.locomotive_)),
+              wagons_(std::move(other.wagons_)) {
+            // A moved-from deque is not guaranteed to be empty.
             other.wagons_.clear();
         }
 
@@ -310,8 +332,7 @@ class Depot {
             // ratio's fractional part.
             static constexpr std::size_t GOLDEN_RATIO = 0x9e3779b9;
 
-            static void hash_combine(std::size_t& seed, std::size_t value_hash)
-                noexcept {
+            static void hash_combine(std::size_t& seed, std::size_t value_hash) noexcept {
                 seed ^= value_hash + GOLDEN_RATIO + (seed << 6) + (seed >> 2);
             }
 
@@ -331,7 +352,7 @@ class Depot {
     public:
         Depot() = default;
 
-        // No copy-construct and copy allowed.
+        // Depots cannot be copied.
         Depot(const Depot&) = delete;
         Depot& operator=(const Depot&) = delete;
 
@@ -351,9 +372,7 @@ class Depot {
 
         Locomotive release_locomotive() {
             if (!locomotive_storage_.empty()) {
-                Locomotive first_locomotive = std::move(
-                    locomotive_storage_.front()
-                );
+                Locomotive first_locomotive = std::move(locomotive_storage_.front());
                 locomotive_storage_.pop();
                 return first_locomotive;
             }
@@ -422,7 +441,7 @@ class Dispatcher {
     private:
         Depot& assigned_depot_;
     public:
-        Dispatcher() : assigned_depot_(main_depot()) {
+        explicit Dispatcher() : assigned_depot_(main_depot()) {
         }
         explicit Dispatcher(Depot& depot) : assigned_depot_(depot) {
         }
@@ -443,7 +462,7 @@ class Dispatcher {
             Train train(assigned_depot_.release_locomotive());
 
             while (number_of_wagons > 0 && assigned_depot_.wagons(series) > 0 &&
-                train.size() < train.capacity()) {
+                   train.size() < train.capacity()) {
                 train += assigned_depot_.release_wagon(series);
                 --number_of_wagons;
             }
