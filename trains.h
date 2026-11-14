@@ -17,6 +17,7 @@
 #include <queue>
 #include <unordered_map>
 #include <mutex>
+#include <functional>
 #include <array>
 
 enum class WagonType {
@@ -80,6 +81,8 @@ class WagonSeries {
 
         constexpr bool operator==(const WagonSeries& other) const = default;
 
+        // Hidden friend: found only for WagonSeries arguments,
+        // so 'cout << WagonType::X' does not compile.
         friend std::ostream& operator<<(std::ostream& os, const WagonSeries& series) {
             os << '[' << trains_details::type_name(series.type_)
                 << ", miejsca: " << series.seats_ << ']';
@@ -124,9 +127,7 @@ class Wagon {
               series_(other.series_) {
         }
 
-        // Retiring a wagon (--in_service_count_, number reset) is written out in
-        // place here and in both assignments: two lines read clearer verbatim than
-        // hidden behind a tiny helper.
+        // Only non-empty wagons are counted as in service.
         ~Wagon() {
             if (*this) {
                 --in_service_count_;
@@ -455,6 +456,7 @@ class Dispatcher {
     public:
         explicit Dispatcher(Depot& depot = main_depot()) : assigned_depot_(depot) {
         }
+        Dispatcher(Depot&&) = delete;
         Dispatcher(const Dispatcher&) = default;
 
         Dispatcher& operator=(const Dispatcher&) = delete;
